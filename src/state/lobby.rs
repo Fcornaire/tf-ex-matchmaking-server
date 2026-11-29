@@ -5,7 +5,9 @@ use rand::Rng;
 use serde::{Deserialize, Serialize};
 use tracing::error;
 
-use crate::constants::{LAST_MAN_STANDING_MODE, MAX_LOCAL_PLAYERS, MAX_PLAYERS, SERIES_TEAM_SIZE, TEAM_DEATHMATCH_MODE};
+use crate::constants::{
+    LAST_MAN_STANDING_MODE, MAX_LOCAL_PLAYERS, MAX_PLAYERS, SERIES_TEAM_SIZE, TEAM_DEATHMATCH_MODE,
+};
 use crate::services::geoip::Location;
 use crate::state::connectivity::{peers_of, Connectivity, ConnectivityUpdate, PeerPair};
 use crate::state::series::Series;
@@ -1015,7 +1017,8 @@ mod tests {
     use super::GameData;
 
     fn mode_of(mode: &str) -> String {
-        let json = format!(r#"{{"MapId":-1,"Mode":{mode},"MatchLength":2,"Variants":[],"Seed":0}}"#);
+        let json =
+            format!(r#"{{"MapId":-1,"Mode":{mode},"MatchLength":2,"Variants":[],"Seed":0}}"#);
         serde_json::from_str::<GameData>(&json).unwrap().mode
     }
 
