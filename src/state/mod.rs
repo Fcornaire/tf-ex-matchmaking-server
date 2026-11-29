@@ -28,7 +28,9 @@ use tokio::sync::{mpsc::Sender, Mutex};
 use tracing::{info, warn};
 
 use crate::{
-    constants::{LEADERBOARD_COOLDOWN_SECS, PROFILE_COOLDOWN_MS, SERVER_UPDATED_MESSAGE},
+    constants::{
+        LEADERBOARD_COOLDOWN_SECS, MAX_GAME_MODE_LEN, PROFILE_COOLDOWN_MS, SERVER_UPDATED_MESSAGE,
+    },
     msg::{LeaderboardView, PlayerProfile, ServerMsg},
     ranking::{NoRanking, Ranking},
     relay::{DropReason, Relay},
@@ -461,6 +463,8 @@ impl AppState {
         if lobby.kind() == LobbyKind::Ranked {
             return Err("Ranked lobbies are automated".to_string());
         }
+
+        check_game_mode(&lobby.game_data())?;
 
         let is_spectator_hosted = lobby.is_spectator_hosted();
 
@@ -996,6 +1000,8 @@ impl AppState {
             return Err("Ranked settings can't change".to_string());
         }
 
+        check_game_mode(&game_data)?;
+
         if !lobby
             .players()
             .iter()
@@ -1040,6 +1046,17 @@ impl AppState {
     }
 }
 
+fn check_game_mode(game_data: &GameData) -> Result<(), String> {
+    if game_data.mode.len() > MAX_GAME_MODE_LEN {
+        return Err(format!(
+            "Game mode id is too long (max {} characters)",
+            MAX_GAME_MODE_LEN
+        ));
+    }
+
+    Ok(())
+}
+
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support {
     use std::net::SocketAddr;
@@ -1076,7 +1093,7 @@ pub mod test_support {
             .room_id(room_id.to_string())
             .game_data(GameData {
                 map_id: -1,
-                mode: 3,
+                mode: crate::constants::LAST_MAN_STANDING_MODE.to_string(),
                 match_length: 2,
                 variants: vec![],
                 seed: 0,
@@ -1325,6 +1342,32 @@ mod tests {
 
         lobby.set_in_game(false);
         assert!(lobby.match_players().is_empty());
+    }
+
+    #[tokio::test]
+    async fn game_mode_id_longer_than_the_cap_is_rejected() {
+        let host = test_addr(1);
+        let state = state_with_clients(&[host]).await;
+
+        let mut game_data = lobby_payload(LobbyKind::Standard, "room-1").game_data();
+        game_data.mode = "M".repeat(MAX_GAME_MODE_LEN + 1);
+        let mut payload = lobby_builder(LobbyKind::Standard, "room-1")
+            .game_data(game_data.clone())
+            .build();
+        assert!(state.add_lobby(&mut payload, host, 1).await.is_err());
+
+        let mut payload = lobby_payload(LobbyKind::Standard, "room-1");
+        state.add_lobby(&mut payload, host, 1).await.unwrap();
+        assert!(state
+            .update_lobby_settings(host, 4, game_data.clone(), vec![])
+            .await
+            .is_err());
+
+        game_data.mode = "M".repeat(MAX_GAME_MODE_LEN);
+        assert!(state
+            .update_lobby_settings(host, 4, game_data, vec![])
+            .await
+            .is_ok());
     }
 
     #[tokio::test]
