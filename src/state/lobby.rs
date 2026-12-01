@@ -799,6 +799,8 @@ pub struct Player {
     #[serde(default)]
     platform: String,
     #[serde(default)]
+    fort_rise_version: String,
+    #[serde(default)]
     input_delay: Option<i32>,
     #[serde(default)]
     local_index: usize,
@@ -831,6 +833,7 @@ impl Player {
             use_instant_replay: false,
             have_modified_game_files: false,
             platform: String::new(),
+            fort_rise_version: String::new(),
             input_delay: None,
             local_index: 0,
         }
@@ -861,6 +864,7 @@ impl Player {
         guest.use_instant_replay = owner.use_instant_replay;
         guest.have_modified_game_files = owner.have_modified_game_files;
         guest.platform = owner.platform.clone();
+        guest.fort_rise_version = owner.fort_rise_version.clone();
 
         guest
     }
