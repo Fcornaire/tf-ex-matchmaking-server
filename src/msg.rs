@@ -336,6 +336,7 @@ pub struct PlayerHistory {
     pub months: Vec<MonthSummary>,
     pub ranked_months: Vec<MonthSummary>,
     pub casual_months: Vec<MonthSummary>,
+    pub ratings: Vec<i32>,
     pub archers: Vec<ArcherPlays>,
     pub best_towers: Vec<TowerPlays>,
     pub awards: Vec<AwardCount>,
