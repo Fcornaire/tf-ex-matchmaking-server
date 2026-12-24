@@ -29,9 +29,10 @@ use tracing::{info, warn};
 
 use crate::{
     constants::{
-        LEADERBOARD_COOLDOWN_SECS, MAX_GAME_MODE_LEN, PROFILE_COOLDOWN_MS, SERVER_UPDATED_MESSAGE,
+        LEADERBOARD_COOLDOWN_SECS, MAX_GAME_MODE_LEN, PROFILE_COOLDOWN_MS,
+        RANKED_RATING_COOLDOWN_MS, SERVER_UPDATED_MESSAGE,
     },
-    msg::{LeaderboardView, PlayerProfile, ServerMsg},
+    msg::{LeaderboardView, PlayerProfile, RankedRating, ServerMsg},
     ranking::{NoRanking, Ranking},
     relay::{DropReason, Relay},
     reports::Reports,
@@ -303,6 +304,18 @@ impl AppState {
             .await?;
 
         self.ranking.player_profile(self, player_id, rank).await
+    }
+
+    pub async fn ranked_rating_for(&self, addr: SocketAddr) -> Option<RankedRating> {
+        let player_id = self
+            .player_id_or_cooled(
+                addr,
+                |client| &mut client.last_ranked_rating_request,
+                Duration::from_millis(RANKED_RATING_COOLDOWN_MS),
+            )
+            .await?;
+
+        self.ranking.ranked_rating(self, player_id).await
     }
 
     async fn player_id_or_cooled(

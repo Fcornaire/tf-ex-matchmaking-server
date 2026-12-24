@@ -3,7 +3,7 @@ use std::{any::Any, collections::HashMap, fmt::Debug, net::SocketAddr, sync::Arc
 use async_trait::async_trait;
 
 use crate::{
-    msg::{LeaderboardView, PingReport, PlayerProfile},
+    msg::{LeaderboardView, PingReport, PlayerProfile, RankedRating},
     state::{
         client::Client,
         lobby::{Departure, Lobby},
@@ -76,6 +76,14 @@ pub trait Ranking: Send + Sync + Debug {
         _player_id: Option<String>,
         _rank: Option<u32>,
     ) -> Option<PlayerProfile> {
+        None
+    }
+
+    async fn ranked_rating(
+        &self,
+        _state: &AppState,
+        _player_id: Option<String>,
+    ) -> Option<RankedRating> {
         None
     }
 

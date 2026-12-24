@@ -20,6 +20,7 @@ pub enum ServerMsg {
         rank: Option<u32>,
         profile: Option<PlayerProfile>,
     },
+    RankedRating(RankedRating),
     CreateLobbyResponse {
         success: bool,
         message: String,
@@ -101,6 +102,7 @@ impl ServerMsg {
             Self::GetLobbiesResponse { .. } => "GetLobbiesResponse",
             Self::Leaderboard { .. } => "Leaderboard",
             Self::PlayerProfile { .. } => "PlayerProfile",
+            Self::RankedRating(_) => "RankedRating",
             Self::CreateLobbyResponse { .. } => "CreateLobbyResponse",
             Self::JoinLobbyResponse { .. } => "JoinLobbyResponse",
             Self::LobbyUpdate { .. } => "LobbyUpdate",
@@ -156,6 +158,7 @@ pub enum ClientMsg {
         #[serde(default)]
         rank: Option<u32>,
     },
+    GetRankedRating {},
     CreateLobby {
         lobby: Lobby,
         #[serde(default = "default_local_player")]
@@ -266,6 +269,13 @@ pub struct LeaderboardView {
     pub own: Option<LeaderboardEntry>,
     pub around: Vec<LeaderboardEntry>,
     pub total: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct RankedRating {
+    pub rating: Option<i32>,
+    pub rank: Option<u32>,
+    pub series_left: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
