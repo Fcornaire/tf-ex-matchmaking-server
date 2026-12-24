@@ -273,6 +273,16 @@ pub async fn handle_socket(
                             .await
                             .unwrap();
                     }
+                    ClientMsg::GetRankedRating {} => {
+                        debug!("{} requested their ranked rating", who);
+
+                        if let Some(rating) = cloned_state_recv.ranked_rating_for(ip).await {
+                            send_task_in_rcv
+                                .send(Message::Item(ServerMsg::RankedRating(rating)))
+                                .await
+                                .unwrap();
+                        }
+                    }
                     ClientMsg::CreateLobby {
                         mut lobby,
                         local_players,
