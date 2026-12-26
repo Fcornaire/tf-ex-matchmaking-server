@@ -55,6 +55,8 @@ pub const DEFAULT_RELAY_PORT: u16 = 4537;
 
 pub const DEFAULT_RELAY_PORT_CHECK_HOST: &str = "host.docker.internal";
 
+pub const GEOIP_RELOAD_CHECK_SECS: u64 = 60;
+
 pub const RELAY_PORT_CHECK_TIMEOUT_MS: u64 = 3000;
 
 pub const RELAY_PORT_CHECK_RESEND_MS: u64 = 500;

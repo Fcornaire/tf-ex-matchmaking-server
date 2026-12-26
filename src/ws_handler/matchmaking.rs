@@ -174,11 +174,7 @@ pub async fn handle_socket(
         return;
     }
 
-    let res = state.clone().add_new_client(ips.clone()).await;
-    if res.is_err() {
-        info!("New client could not be added : {}", res.unwrap_err());
-        return;
-    }
+    state.add_new_client(ips).await;
 
     let (mut sink, mut stream) = socket.split();
     let (sender, mut receiver) = mpsc::channel::<Message<ServerMsg>>(512);

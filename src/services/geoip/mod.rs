@@ -1,14 +1,23 @@
-use std::net::IpAddr;
+use std::{
+    io,
+    net::IpAddr,
+    path::PathBuf,
+    sync::Arc,
+    thread,
+    time::{Duration, SystemTime},
+};
 
-use base64::{engine::general_purpose, Engine as _};
-use hyper::{client::HttpConnector, Body, Client, Method, Request, StatusCode};
-use hyper_tls::HttpsConnector;
+use maxminddb::{geoip2, MaxMindDbError, Reader};
+use metrics::counter;
+use tokio::sync::watch;
 
-use crate::ARGS;
+use crate::{
+    constants::{GEOIP_RELOAD_CHECK_SECS, SECONDS_PER_DAY},
+    telemetry,
+    time::unix_now,
+};
 
-use self::response::GeoipAPICityResponse;
-
-mod response;
+type CityReader = Reader<Vec<u8>>;
 
 #[derive(Debug, Default, Clone)]
 pub struct Location {
@@ -56,72 +65,115 @@ impl Location {
     }
 }
 
-#[derive(Debug, Clone)]
-pub struct GeoipClient {
-    client: Client<HttpsConnector<HttpConnector>>,
+#[derive(Debug, Clone, Default)]
+pub struct GeoipDatabase {
+    reader: Arc<watch::Sender<Option<Arc<CityReader>>>>,
 }
 
-impl GeoipClient {
-    pub fn new() -> Self {
-        let https = HttpsConnector::new();
-        let client = Client::builder().build::<_, hyper::Body>(https);
+impl GeoipDatabase {
+    pub fn open(path: PathBuf) -> Self {
+        let database = Self::default();
+        let mut file = DatabaseFile::new(path);
+        file.reload_if_changed(&database);
 
-        Self { client }
+        let watched = database.clone();
+        thread::spawn(move || loop {
+            thread::sleep(Duration::from_secs(GEOIP_RELOAD_CHECK_SECS));
+            file.reload_if_changed(&watched);
+        });
+
+        database
     }
 
-    pub async fn get_location(&self, ip: IpAddr) -> Result<Location, String> {
-        let Some((username, password)) = ARGS.geoip_credentials() else {
-            return Ok(Location::default());
+    pub fn locate(&self, ip: IpAddr) -> Location {
+        let Some(reader) = self.reader.borrow().clone() else {
+            return Location::default();
         };
 
-        let url = format!("https://geolite.info/geoip/v2.1/city/{}", ip.to_string());
+        read_location(&reader, ip.to_canonical()).unwrap_or_else(|err| {
+            counter!(telemetry::GEOIP_FAILURES_TOTAL).increment(1);
+            tracing::warn!("GeoIP lookup failed: {}", err);
+            Location::default()
+        })
+    }
+}
 
-        let authorization = format!("{username}:{password}");
+fn read_location(reader: &CityReader, ip: IpAddr) -> Result<Location, MaxMindDbError> {
+    let Some(city) = reader.lookup(ip)?.decode::<geoip2::City>()? else {
+        return Ok(Location::default());
+    };
 
-        let encoded: String = general_purpose::STANDARD.encode(authorization);
+    let (latitude, longitude) = city
+        .location
+        .latitude
+        .zip(city.location.longitude)
+        .unwrap_or_default();
+    let country_code = city.country.iso_code.unwrap_or_default().to_string();
 
-        let req = Request::builder()
-            .method(Method::GET)
-            .uri(url)
-            .header("Authorization", format!("Basic {}", encoded))
-            .body(Body::empty())
-            .unwrap();
+    Ok(Location::new(latitude, longitude, country_code))
+}
 
-        let req = self.client.request(req).await;
+struct DatabaseFile {
+    path: PathBuf,
+    loaded: Option<SystemTime>,
+    last_error: Option<String>,
+}
 
-        if let Ok(res) = req {
-            if res.status() != StatusCode::OK {
-                let body = hyper::body::to_bytes(res.into_body()).await.unwrap();
-                let body = String::from_utf8(body.to_vec()).unwrap();
+impl DatabaseFile {
+    fn new(path: PathBuf) -> Self {
+        Self {
+            path,
+            loaded: None,
+            last_error: None,
+        }
+    }
 
-                if body.contains("IP_ADDRESS_RESERVED") {
-                    //Propably a local ip
-                    return Ok(Location::default());
-                }
+    fn reload_if_changed(&mut self, database: &GeoipDatabase) {
+        match self.read_if_changed() {
+            Ok(None) => {}
+            Ok(Some(reader)) => {
+                let metadata = reader.metadata();
+                let age_days = (unix_now() - metadata.build_epoch as i64) / SECONDS_PER_DAY;
 
-                let err = format!(
-                    "Error while getting location : {}",
-                    body.replace(&ip.to_string(), "<ip>")
+                tracing::info!(
+                    "GeoIP database loaded ({}, built {} days ago)",
+                    metadata.database_type,
+                    age_days
                 );
 
-                tracing::error!(err);
+                if !metadata.database_type.contains("City") {
+                    tracing::warn!("GeoIP needs a City database");
+                }
 
-                return Err(err);
+                database.reader.send_replace(Some(Arc::new(reader)));
+                self.last_error = None;
             }
+            Err(err) => {
+                let err = err.to_string();
 
-            let body = hyper::body::to_bytes(res.into_body()).await.unwrap();
-            let body = String::from_utf8(body.to_vec()).unwrap();
-            let body: GeoipAPICityResponse = serde_json::from_str(&body).unwrap();
+                if self.last_error.as_ref() != Some(&err) {
+                    tracing::warn!(
+                        "GeoIP database not loaded from {}: {}",
+                        self.path.display(),
+                        err
+                    );
+                    self.last_error = Some(err);
+                }
+            }
+        }
+    }
 
-            let latitude = body.location.latitude;
-            let longitude = body.location.longitude;
-            let country_code = body.country.iso_code.as_str();
+    fn read_if_changed(&mut self) -> io::Result<Option<CityReader>> {
+        let modified = std::fs::metadata(&self.path)?.modified()?;
 
-            return Ok(Location::new(latitude, longitude, country_code.to_string()));
+        if self.loaded == Some(modified) {
+            self.last_error = None;
+            return Ok(None);
         }
 
-        tracing::warn!("Failed to find location.Fallback to default...");
+        let reader = Reader::open_readfile(&self.path).map_err(io::Error::other)?;
+        self.loaded = Some(modified);
 
-        Ok(Location::default())
+        Ok(Some(reader))
     }
 }
