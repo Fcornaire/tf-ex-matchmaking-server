@@ -93,7 +93,7 @@ impl AppState {
                 .map(|p| (p.seat(), p.addr(), p.name()))
                 .collect();
 
-            if seated.len() < 2 {
+            if !lobby.has_enough_devices() {
                 return;
             }
 
@@ -265,6 +265,10 @@ impl AppState {
                 pending.duration_secs,
             )
             .await;
+
+        if seated.len() < 2 {
+            return;
+        }
 
         self.ranking
             .on_match_reported(

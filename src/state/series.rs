@@ -352,7 +352,7 @@ impl AppState {
             if lobby.in_game()
                 || !lobby.all_players_ready()
                 || lobby.is_checking_connections()
-                || lobby.peer_count() < 2
+                || !lobby.has_enough_devices()
             {
                 return;
             }

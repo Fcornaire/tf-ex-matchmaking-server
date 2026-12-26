@@ -68,6 +68,7 @@ pub struct AppState {
     reports: Option<Arc<Reports>>,
     draining: Arc<AtomicBool>,
     min_client_version: Option<ExVersion>,
+    is_single_device_allowed: bool,
     ranking: Arc<dyn Ranking>,
 }
 
@@ -87,6 +88,7 @@ impl AppState {
             reports: None,
             draining: Arc::new(AtomicBool::new(false)),
             min_client_version: None,
+            is_single_device_allowed: false,
             ranking: Arc::new(NoRanking),
         }
     }
@@ -116,6 +118,11 @@ impl AppState {
 
     pub fn min_client_version(&self) -> Option<ExVersion> {
         self.min_client_version
+    }
+
+    pub fn with_single_device_allowed(mut self, is_single_device_allowed: bool) -> Self {
+        self.is_single_device_allowed = is_single_device_allowed;
+        self
     }
 
     pub fn with_reports(mut self, reports: Option<Arc<Reports>>) -> Self {
@@ -485,11 +492,16 @@ impl AppState {
             return Err("Only private lobbies can be hosted by a spectator".to_string());
         }
 
-        if !is_valid_local_players(local_players) {
+        let is_single_device_allowed = self.is_single_device_allowed
+            && matches!(lobby.kind(), LobbyKind::Standard | LobbyKind::Private);
+
+        if !is_valid_local_players(local_players, is_single_device_allowed) {
             return Err("Invalid local player count".to_string());
         }
 
-        if !is_spectator_hosted && local_players >= lobby.max_players() {
+        if !is_spectator_hosted
+            && local_players + usize::from(!is_single_device_allowed) > lobby.max_players()
+        {
             return Err("No room left for another player".to_string());
         }
 
@@ -549,6 +561,7 @@ impl AppState {
             .join_code(join_code)
             .is_report_enabled(self.reports.is_some())
             .is_spectator_hosted(is_spectator_hosted)
+            .is_single_device_allowed(is_single_device_allowed)
             .build();
 
         if is_spectator_hosted {
@@ -682,7 +695,7 @@ impl AppState {
         let room_id = lobby.room_id();
 
         if is_player {
-            if !is_valid_local_players(local_players) {
+            if !is_valid_local_players(local_players, lobby.is_single_device_allowed()) {
                 return Err("Invalid local player count".to_string());
             }
 
@@ -877,7 +890,7 @@ impl AppState {
             return Err("Lobby already started".to_string());
         }
 
-        if lobby.peer_count() < 2 {
+        if !lobby.has_enough_devices() {
             return Err("Waiting for another player".to_string());
         }
 
@@ -1130,6 +1143,7 @@ pub mod test_support {
 mod tests {
     use super::test_support::*;
     use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     #[tokio::test]
     async fn private_lobby_gets_code_and_hides_from_browser() {
@@ -1568,5 +1582,91 @@ mod tests {
             .handle_match_report(joiner, 0, None, None, None, None, None)
             .await;
         assert!(state.match_reports.lock().await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn single_device_fills_standard_lobby_when_allowed() {
+        let host = test_addr(1);
+        let state = state_with_clients(&[host])
+            .await
+            .with_single_device_allowed(true);
+
+        let err = state
+            .add_lobby(&mut lobby_payload(LobbyKind::Standard, "room-2"), host, 5)
+            .await
+            .unwrap_err();
+        assert_eq!(err, "Invalid local player count");
+
+        let created = state
+            .add_lobby(&mut lobby_payload(LobbyKind::Standard, "room-1"), host, 4)
+            .await
+            .unwrap();
+        assert_eq!(created.players().len(), 4);
+        assert_eq!(created.peer_count(), 1);
+    }
+
+    #[tokio::test]
+    async fn single_device_starts_spectator_hosted_private_lobby() {
+        let spectator_host = test_addr(1);
+        let player = test_addr(2);
+        let state = state_with_clients(&[spectator_host, player])
+            .await
+            .with_single_device_allowed(true);
+
+        let mut payload = lobby_builder(LobbyKind::Private, "room-1")
+            .is_spectator_hosted(true)
+            .build();
+        let created = state
+            .add_lobby(&mut payload, spectator_host, 1)
+            .await
+            .unwrap();
+
+        state
+            .join_private(
+                created.join_code().unwrap(),
+                player,
+                "player".to_string(),
+                true,
+                4,
+            )
+            .await
+            .unwrap();
+
+        assert!(state.start_lobby(player).await.is_ok());
+    }
+
+    fn game_data(best_of: i32) -> GameData {
+        GameData {
+            map_id: -1,
+            mode: crate::constants::LAST_MAN_STANDING_MODE.to_string(),
+            match_length: 2,
+            variants: vec![],
+            seed: 0,
+            best_of,
+        }
+    }
+
+    #[tokio::test]
+    async fn single_device_series_records_game_from_one_device() {
+        let host = test_addr(1);
+        let state = state_with_clients(&[host])
+            .await
+            .with_single_device_allowed(true);
+
+        let mut payload = lobby_builder(LobbyKind::Standard, "room-1")
+            .game_data(game_data(3))
+            .max_players(2)
+            .build();
+        state.add_lobby(&mut payload, host, 2).await.unwrap();
+
+        state.start_lobby(host).await.unwrap();
+        state
+            .handle_match_report(host, 0, None, None, None, None, None)
+            .await;
+
+        let lobbies = state.lobbies.lock().await;
+        let series = lobbies[0].series().unwrap();
+        assert_eq!(series.games.len(), 1);
+        assert_eq!(series.status, SeriesStatus::InProgress);
     }
 }

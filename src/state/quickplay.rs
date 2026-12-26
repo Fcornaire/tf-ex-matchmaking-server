@@ -98,7 +98,7 @@ impl AppState {
             };
         }
 
-        if !is_valid_local_players(local_players) {
+        if !is_valid_local_players(local_players, false) {
             return QuickPlayOutcome::Failed {
                 message: "Invalid local player count".to_string(),
             };
