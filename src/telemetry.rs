@@ -172,10 +172,7 @@ fn describe() {
         PRIVATE_JOIN_FAILURES_TOTAL,
         "Rejected private-code joins, by reason"
     );
-    describe_counter!(
-        GEOIP_FAILURES_TOTAL,
-        "Connections dropped because the geoip lookup failed"
-    );
+    describe_counter!(GEOIP_FAILURES_TOTAL, "GeoIP lookups that errored");
     describe_counter!(
         MATCH_REPORTS_DROPPED_TOTAL,
         "Partial match reports discarded before every player reported, by reason"

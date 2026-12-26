@@ -36,7 +36,7 @@ use crate::{
     ranking::{NoRanking, Ranking},
     relay::{DropReason, Relay},
     reports::Reports,
-    services::geoip::GeoipClient,
+    services::geoip::GeoipDatabase,
     state::lobby::{LobbyBuilder, LobbyKind},
     telemetry,
     version::ExVersion,
@@ -56,7 +56,7 @@ pub type Lobbies = Arc<Mutex<Vec<Lobby>>>;
 #[derive(Debug, Clone)]
 pub struct AppState {
     pub clients: Clients,
-    geoip_client: GeoipClient,
+    geoip: GeoipDatabase,
     pub signaling: Arc<Mutex<SignalingState>>,
     pub ping_measurement_signaling: Arc<Mutex<SignalingState>>,
     pub lobbies: Lobbies,
@@ -76,7 +76,7 @@ impl AppState {
     pub fn new() -> Self {
         Self {
             clients: Arc::new(Mutex::new(HashMap::new())),
-            geoip_client: GeoipClient::new(),
+            geoip: GeoipDatabase::default(),
             signaling: Arc::new(Mutex::new(SignalingState::default())),
             ping_measurement_signaling: Arc::new(Mutex::new(SignalingState::default())),
             lobbies: Arc::new(Mutex::new(vec![])),
@@ -109,6 +109,11 @@ impl AppState {
 
     pub fn ranking(&self) -> Arc<dyn Ranking> {
         self.ranking.clone()
+    }
+
+    pub fn with_geoip(mut self, geoip: GeoipDatabase) -> Self {
+        self.geoip = geoip;
+        self
     }
 
     pub fn with_min_client_version(mut self, version: ExVersion) -> Self {
@@ -410,31 +415,12 @@ impl AppState {
         Ok(())
     }
 
-    pub async fn add_new_client(&self, addrs: Vec<SocketAddr>) -> Result<(), String> {
+    pub async fn add_new_client(&self, addrs: Vec<SocketAddr>) {
         let ipv4 = addrs[0];
+        let client = Client::new(self.geoip.locate(ipv4.ip()));
+        let ipv6 = if addrs.len() == 2 { Some(addrs[1]) } else { None };
 
-        let location = self.geoip_client.get_location(ipv4.ip()).await;
-
-        if location.is_err() {
-            counter!(telemetry::GEOIP_FAILURES_TOTAL).increment(1);
-            return Err("Could not get location".to_string());
-        }
-
-        let client = Client::new(location.unwrap());
-
-        if addrs.len() == 2 {
-            let ipv6 = addrs[1];
-            self.clients.lock().await.insert((ipv4, Some(ipv6)), client);
-            return Ok(());
-        }
-
-        self.clients.lock().await.insert((ipv4, None), client);
-
-        Ok(())
-    }
-
-    pub fn get_geoip_client(&self) -> GeoipClient {
-        self.geoip_client.clone()
+        self.clients.lock().await.insert((ipv4, ipv6), client);
     }
 
     pub async fn get_lobbies(&self, _addr: SocketAddr) -> Vec<Lobby> {

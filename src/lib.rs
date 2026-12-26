@@ -1,4 +1,3 @@
-pub mod args;
 pub mod constants;
 pub mod extensions;
 pub mod jobs;
@@ -23,7 +22,6 @@ use axum::{
     Router,
 };
 
-use lazy_static::lazy_static;
 use tracing::Level;
 
 use std::{net::SocketAddr, path::PathBuf, sync::Arc};
@@ -41,6 +39,7 @@ use crate::{
     ranking::Ranking,
     relay::Relay,
     reports::report_handler,
+    services::geoip::GeoipDatabase,
     state::AppState,
     version::ExVersion,
     ws_handler::{
@@ -52,15 +51,6 @@ use crate::{
 };
 
 use crate::jobs::spawn_jobs;
-
-use args::Args;
-
-lazy_static! {
-    pub static ref ARGS: Arc<Args> = Arc::new(Args::new(
-        std::env::var("GEOIP_CLIENT_ID").ok(),
-        std::env::var("GEOIP_API_KEY").ok()
-    ));
-}
 
 pub fn init_tracing() {
     let subscriber = FmtSubscriber::builder()
@@ -74,16 +64,16 @@ pub fn init_tracing() {
 }
 
 pub async fn run(ranking: Arc<dyn Ranking>) {
-    if ARGS.geoip_credentials().is_some() {
-        tracing::info!("GeoIP enabled");
-    } else if ARGS.geoip_client_id.is_some() != ARGS.geoip_api_key.is_some() {
-        tracing::warn!("Only one of GEOIP_CLIENT_ID / GEOIP_API_KEY is set; GeoIP disabled");
-    } else {
-        tracing::info!("GeoIP disabled (GEOIP_CLIENT_ID / GEOIP_API_KEY not set); quickplay will treat all players as equal distance");
-    }
-
     let metrics_handle = telemetry::install();
     ranking.describe_metrics();
+
+    let geoip = match std::env::var("GEOIP_DATABASE_PATH") {
+        Ok(path) if !path.trim().is_empty() => GeoipDatabase::open(PathBuf::from(path)),
+        _ => {
+            tracing::info!("GeoIP disabled (GEOIP_DATABASE_PATH not set)");
+            GeoipDatabase::default()
+        }
+    };
 
     let relay_ports = std::env::var("RELAY_PORT")
         .ok()
@@ -170,6 +160,7 @@ pub async fn run(ranking: Arc<dyn Ranking>) {
     let state = Arc::new(
         AppState::new()
             .with_ranking(ranking)
+            .with_geoip(geoip)
             .with_relay(relay)
             .with_reports(reports)
             .with_min_client_version(min_client_version)

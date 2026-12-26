@@ -49,8 +49,7 @@ Everything is configured through environment variables. All of them are optional
 | ----------------------- | ---------------------- | --------------------------------------------------------------------------------------------- |
 | `PORT`                  | `3000`                 | Game facing port (matchmaking + signaling websockets)                                         |
 | `METRICS_PORT`          | `4738`                 | Prometheus metrics port (keep it private)                                                     |
-| `GEOIP_CLIENT_ID`       | _(unset)_              | MaxMind account ID, enables GeoIP                                                             |
-| `GEOIP_API_KEY`         | _(unset)_              | MaxMind license key, enables GeoIP                                                            |
+| `GEOIP_DATABASE_PATH`   | _(unset)_              | Path of a MaxMind City database (`.mmdb`), enables GeoIP                                      |
 | `RELAY_PORT`            | `4537`                 | UDP port of the relay                                                                         |
 | `REPORTS_DIR`           | _(unset)_              | Folder for crash/desync reports, unset to disable                                             |
 | `REPORTS_MAX_MB`        | `750`                  | Size cap of the reports folder                                                                |
@@ -70,16 +69,32 @@ Spectators try both paths and keep the relay only when they can't reach the host
 
 ## GeoIP (optional but recommended if you want quickplay by region)
 
-Quickplay ranks candidate opponents by geographic distance. That distance comes from a GeoIP lookup of each connecting player's IP.
+Quickplay ranks candidate opponents by geographic distance. That distance comes from looking up each connecting player's IP in a local database.
 
 **Without GeoIP** the server still runs fine and quickplay still works but it just treats every player as same distance, so matches are made with no regard for region or ping.
 
-**To enable it**, create a free [MaxMind GeoLite2 account](https://www.maxmind.com/en/geolite2/signup), generate a license key, and set:
+**To enable it**, create a free [MaxMind GeoLite2 account](https://www.maxmind.com/en/geolite2/signup), generate a license key, and let [geoipupdate](https://github.com/maxmind/geoipupdate) keep the `GeoLite2-City` database fresh, something like
 
-```sh
-GEOIP_CLIENT_ID=<your MaxMind account ID>
-GEOIP_API_KEY=<your MaxMind license key>
+```yaml
+services:
+  geoipupdate:
+    image: ghcr.io/maxmind/geoipupdate
+    environment:
+    volumes:
+      - geoip_data:/usr/share/GeoIP
+
+  tf-ex-matchmaking-server:
+    image: tf-ex-matchmaking-server
+    environment:
+      - GEOIP_DATABASE_PATH=/geoip/GeoLite2-City.mmdb
+    volumes:
+      - geoip_data:/geoip:ro
+
+volumes:
+  geoip_data: {}
 ```
+
+This feature includes using GeoLite Data created by MaxMind, available from [https://www.maxmind.com](https://www.maxmind.com)
 
 ## Metrics (optional)
 
