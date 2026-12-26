@@ -131,6 +131,8 @@ pub struct Lobby {
     connection_switched_at: Option<Instant>,
     #[serde(skip)]
     is_connectivity_settled: bool,
+    #[serde(skip)]
+    is_single_device_allowed: bool,
 }
 
 impl Lobby {
@@ -182,6 +184,10 @@ impl Lobby {
 
     pub fn is_spectator_hosted(&self) -> bool {
         self.is_spectator_hosted
+    }
+
+    pub fn is_single_device_allowed(&self) -> bool {
+        self.is_single_device_allowed
     }
 
     pub fn is_awaiting_players(&self) -> bool {
@@ -328,6 +334,10 @@ impl Lobby {
 
     pub fn peer_count(&self) -> usize {
         self.player_peers().len()
+    }
+
+    pub fn has_enough_devices(&self) -> bool {
+        self.peer_count() >= 2 || (self.is_single_device_allowed && self.players.len() >= 2)
     }
 
     pub fn seats_from(&self, addr: &str) -> Vec<usize> {
@@ -729,8 +739,12 @@ impl Lobby {
             .map(|p| p.local_index + 1)
             .max()
             .unwrap_or(1);
+        let seats_for_others = usize::from(!self.is_single_device_allowed);
 
-        self.players.len().max(largest_device + 1).max(2)
+        self.players
+            .len()
+            .max(largest_device + seats_for_others)
+            .clamp(2, MAX_PLAYERS)
     }
 }
 
@@ -806,8 +820,14 @@ pub struct Player {
     local_index: usize,
 }
 
-pub fn is_valid_local_players(local_players: usize) -> bool {
-    (1..=MAX_LOCAL_PLAYERS).contains(&local_players)
+pub fn is_valid_local_players(local_players: usize, is_single_device_allowed: bool) -> bool {
+    let max_local_players = if is_single_device_allowed {
+        MAX_PLAYERS
+    } else {
+        MAX_LOCAL_PLAYERS
+    };
+
+    (1..=max_local_players).contains(&local_players)
 }
 
 fn neutral_team() -> i32 {
@@ -923,6 +943,7 @@ pub struct LobbyBuilder {
     origin: Option<Location>,
     is_report_enabled: bool,
     is_spectator_hosted: bool,
+    is_single_device_allowed: bool,
 }
 
 impl LobbyBuilder {
@@ -985,6 +1006,11 @@ impl LobbyBuilder {
         self
     }
 
+    pub fn is_single_device_allowed(mut self, is_single_device_allowed: bool) -> Self {
+        self.is_single_device_allowed = is_single_device_allowed;
+        self
+    }
+
     pub fn build(self) -> Lobby {
         Lobby {
             name: self.name.expect("lobby name is required"),
@@ -1012,6 +1038,7 @@ impl LobbyBuilder {
             connectivity: Connectivity::default(),
             connection_switched_at: None,
             is_connectivity_settled: false,
+            is_single_device_allowed: self.is_single_device_allowed,
         }
     }
 }

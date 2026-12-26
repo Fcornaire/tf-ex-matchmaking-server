@@ -149,13 +149,31 @@ pub async fn run(ranking: Arc<dyn Ranking>) {
 
     tracing::info!("Clients need TF.EX {} or newer", min_client_version);
 
+    let is_single_device_allowed = match std::env::var("ALLOW_SINGLE_DEVICE") {
+        Err(_) => true,
+        Ok(value) => {
+            let Some(flag) = parse_flag(&value) else {
+                tracing::error!("Cannot start: ALLOW_SINGLE_DEVICE must be true or false");
+                std::process::exit(1);
+            };
+
+            flag
+        }
+    };
+
+    tracing::info!(
+        "Can a single device fill a lobby ? : {}",
+        is_single_device_allowed
+    );
+
     let assets_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets");
     let state = Arc::new(
         AppState::new()
             .with_ranking(ranking)
             .with_relay(relay)
             .with_reports(reports)
-            .with_min_client_version(min_client_version),
+            .with_min_client_version(min_client_version)
+            .with_single_device_allowed(is_single_device_allowed),
     );
 
     let metrics_port = std::env::var("METRICS_PORT")
@@ -220,6 +238,14 @@ pub async fn run(ranking: Arc<dyn Ranking>) {
             server_task.abort();
             jobs_task.abort();
         },
+    }
+}
+
+fn parse_flag(value: &str) -> Option<bool> {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "true" | "1" => Some(true),
+        "false" | "0" => Some(false),
+        _ => None,
     }
 }
 

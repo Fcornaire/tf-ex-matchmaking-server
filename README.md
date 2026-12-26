@@ -45,19 +45,20 @@ docker run -p 3000:3000 tf-ex-matchmaking-server
 
 Everything is configured through environment variables. All of them are optional:
 
-| Variable                | Default                | Purpose                                                                    |
-| ----------------------- | ---------------------- | -------------------------------------------------------------------------- |
-| `PORT`                  | `3000`                 | Game facing port (matchmaking + signaling websockets)                      |
-| `METRICS_PORT`          | `4738`                 | Prometheus metrics port (keep it private)                                  |
-| `GEOIP_CLIENT_ID`       | _(unset)_              | MaxMind account ID, enables GeoIP                                          |
-| `GEOIP_API_KEY`         | _(unset)_              | MaxMind license key, enables GeoIP                                         |
-| `RELAY_PORT`            | `4537`                 | UDP port of the relay                                                      |
-| `REPORTS_DIR`           | _(unset)_              | Folder for crash/desync reports, unset to disable                          |
-| `REPORTS_MAX_MB`        | `750`                  | Size cap of the reports folder                                             |
-| `MIN_CLIENT_VERSION`    | `0.0.0`                | Oldest TF.EX version allowed to connect                                    |
-| `RELAY_PUBLIC_PORTS`    | _(unset)_              | UDP port(s) players reach the relay on, when it sits behind a port mapping |
-| `RELAY_PORT_CHECK_HOST` | `host.docker.internal` | Host used to find the public relay port within `RELAY_PUBLIC_PORTS`        |
-| `DRAIN_DEADLINE_SECS`   | `2640`                 | On SIGTERM, how long running games may finish before the server exits      |
+| Variable                | Default                | Purpose                                                                                       |
+| ----------------------- | ---------------------- | --------------------------------------------------------------------------------------------- |
+| `PORT`                  | `3000`                 | Game facing port (matchmaking + signaling websockets)                                         |
+| `METRICS_PORT`          | `4738`                 | Prometheus metrics port (keep it private)                                                     |
+| `GEOIP_CLIENT_ID`       | _(unset)_              | MaxMind account ID, enables GeoIP                                                             |
+| `GEOIP_API_KEY`         | _(unset)_              | MaxMind license key, enables GeoIP                                                            |
+| `RELAY_PORT`            | `4537`                 | UDP port of the relay                                                                         |
+| `REPORTS_DIR`           | _(unset)_              | Folder for crash/desync reports, unset to disable                                             |
+| `REPORTS_MAX_MB`        | `750`                  | Size cap of the reports folder                                                                |
+| `MIN_CLIENT_VERSION`    | `0.0.0`                | Oldest TF.EX version allowed to connect                                                       |
+| `ALLOW_SINGLE_DEVICE`   | `true`                 | Let one device fill a whole private or standard lobby, `false` to always require a second one |
+| `RELAY_PUBLIC_PORTS`    | _(unset)_              | UDP port(s) players reach the relay on, when it sits behind a port mapping                    |
+| `RELAY_PORT_CHECK_HOST` | `host.docker.internal` | Host used to find the public relay port within `RELAY_PUBLIC_PORTS`                           |
+| `DRAIN_DEADLINE_SECS`   | `2640`                 | On SIGTERM, how long running games may finish before the server exits                         |
 
 ## Relay (optional)
 
